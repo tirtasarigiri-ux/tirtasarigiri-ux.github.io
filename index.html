@@ -787,6 +787,15 @@
         }
 
         .custom-modal-btns { display: flex; gap: 10px; justify-content: center; }
+
+        /* Styling khusus kotak mode reset meteran rusak */
+        .reset-meter-box {
+            background: rgba(217, 119, 6, 0.12);
+            border: 1px dashed #F59E0B;
+            padding: 10px 12px;
+            border-radius: 12px;
+            margin-bottom: 14px;
+        }
     </style>
 </head>
 <body>
@@ -804,7 +813,6 @@
         <!-- Elemen Video 5 Detik -->
         <div style="position: relative; width: 100%; border-radius: 14px; overflow: hidden; background: #000; margin-bottom: 14px; border: 1px solid var(--border-color); min-height: 200px; display: flex; align-items: center; justify-content: center;">
             <video id="introVideoPlayer" width="100%" height="200" style="object-fit: cover; display: block;" muted playsinline autoplay preload="auto">
-                <!-- Menggunakan path relatif eksplisit agar terbaca dengan benar di GitHub Pages sub-path -->
                 <source src="./intro.mp4" type="video/mp4">
                 <source src="intro.mp4" type="video/mp4">
                 Maaf, browser Anda tidak mendukung pemutaran video.
@@ -1402,7 +1410,7 @@
             </div>
         </div>
 
-        <!-- FO SUB-MENU 2: CATAT METER -->
+        <!-- FO SUB-MENU 2: CATAT METER (DILENGKAPI OPSI GANTI/RESET METERAN RUSAK DARI NOL) -->
         <div id="subFoMeter" class="sub-view">
             <div class="subview-header">
                 <h3 style="font-size:12px; color:var(--text-accent);">Pencatatan Meteran Air</h3>
@@ -1425,9 +1433,22 @@
                     <label>Tanggal Catat</label>
                     <input type="date" id="meterTanggalCatat" required>
                 </div>
+
+                <!-- OPSI KHUSUS METERAN RUSAK / DIGANTI BARU -->
+                <div class="reset-meter-box">
+                    <label class="checkbox-grup" style="margin-bottom: 4px; color: #F59E0B;">
+                        <input type="checkbox" id="checkMeterRusak" onchange="toggleModeMeterRusak(this)">
+                        <span>⚠️ Meteran Rusak / Ganti Baru (Reset dari 0)</span>
+                    </label>
+                    <small style="display: block; font-size: 10px; color: var(--text-secondary); line-height: 1.4;">
+                        Centang opsi ini jika meteran pelanggan rusak atau baru diganti sehingga angka dasar diulang dari 0 (atau disesuaikan manual).
+                    </small>
+                </div>
+
                 <div class="grup">
-                    <label>Meter Lalu (m³)</label>
+                    <label id="labelMeterLalu">Meter Lalu (m³)</label>
                     <input type="text" inputmode="decimal" id="meterLalu" readonly>
+                    <small id="infoMeterLama" style="display:none; font-size: 10px; color: var(--text-secondary); margin-top: 4px;"></small>
                 </div>
                 <div class="grup">
                     <label>Meter Sekarang (m³)</label>
@@ -1520,6 +1541,30 @@
                     </tbody>
                 </table>
             </div>
+
+            <h3 style="font-size:13px; margin: 12px 0 8px 0; color:var(--text-accent);">Input Pemasukan Bulan Ini</h3>
+            <form onsubmit="event.preventDefault(); simpanPemasukanFo();" style="margin-bottom:16px;">
+                <div class="grup">
+                    <label>Pilih Sumber Pemasukan / Tagihan Pelanggan</label>
+                    <select id="foInputSumber" onchange="handlePilihSumberPemasukan(this)" required>
+                        <option value="">-- Pilih Sumber Pemasukan --</option>
+                        <option value="MANUAL">➕ Input Manual (Bebas)</option>
+                    </select>
+                </div>
+                <div class="grup" id="grupFoManualKet" style="display:none;">
+                    <label>Keterangan Pemasukan Manual</label>
+                    <input type="text" id="foInputManualKet" placeholder="Contoh: Donasi / Sumbangan Warga">
+                </div>
+                <div class="grup">
+                    <label>Tanggal Pemasukan</label>
+                    <input type="date" id="foInputTanggal" required>
+                </div>
+                <div class="grup">
+                    <label>Nominal Pemasukan (Rp)</label>
+                    <input type="number" id="foInputNominal" placeholder="Contoh: 50000" required>
+                </div>
+                <button type="submit" class="btn btn-hijau">Simpan Pemasukan Bulan Ini</button>
+            </form>
 
             <h3 style="font-size:13px; margin-bottom:8px; color:var(--text-accent);">Riwayat Transaksi Kas</h3>
             <div class="table-responsive">
@@ -1919,6 +1964,9 @@ let videotronTimer = null;
 let targetVerifikasiId = null;
 let videoCountdownInterval = null;
 
+// Menyimpan nilai meteran lama sebelum diubah jika mode meteran rusak diaktifkan
+let originalMeterLaluValue = 0;
+
 const DEFAULT_BANK_NO = "1234-5678-90";
 const DEFAULT_BANK_NAMA = "Tirta Sari Giri";
 const DEFAULT_EWALLET_NO = "0812-3456-7890";
@@ -2099,7 +2147,6 @@ function initVideotronPengumuman() {
     });
 }
 
-// FUNGSI PEMUTARAN VIDEO 5 DETIK SETELAH BERHASIL MASUK
 function tampilkanVideoFullscreen() {
     const modal = document.getElementById('videoFullscreenModal');
     const videoEl = document.getElementById('introVideoPlayer');
@@ -2734,6 +2781,7 @@ function renderStruk(container, plgId, data, meterLalu, meterAkhir, pemakaian, t
                 <div class="struk-row"><span>Nama</span><b>${data.nama || '-'}</b></div>
                 <div class="struk-row"><span>Alamat</span><span>${data.alamat || '-'}</span></div>
                 <div class="struk-row"><span>Tgl Catat Meter</span><span>${tglStr}</span></div>
+                ${data.keterangan_meter ? `<div class="struk-row"><span>Catatan Meter</span><b style="color:#D97706;">${data.keterangan_meter}</b></div>` : ''}
             </div>
 
             <div class="struk-section-title">📊 RINCIAN PEMAKAIAN</div>
@@ -2995,6 +3043,34 @@ function hapusPelanggan(id) {
     });
 }
 
+// FUNGSI TOGGLE MODE METERAN RUSAK / DIGANTI BARU
+function toggleModeMeterRusak(checkbox) {
+    const meterLaluEl = document.getElementById('meterLalu');
+    const infoMeterLamaEl = document.getElementById('infoMeterLama');
+    const labelMeterLaluEl = document.getElementById('labelMeterLalu');
+
+    if (!meterLaluEl) return;
+
+    if (checkbox.checked) {
+        // Simpan nilai sebelumnya dan reset ke 0, namun tetap bisa diubah manual
+        meterLaluEl.readOnly = false;
+        meterLaluEl.value = '0';
+        meterLaluEl.style.borderColor = '#F59E0B';
+        if (labelMeterLaluEl) labelMeterLaluEl.textContent = "Angka Awal Meteran Baru (m³)";
+        if (infoMeterLamaEl) {
+            infoMeterLamaEl.style.display = 'block';
+            infoMeterLamaEl.innerHTML = `ℹ️ Angka meteran lama sebelum rusak adalah <b>${originalMeterLaluValue} m³</b>. Sekarang direset menjadi <b>0</b>.`;
+        }
+    } else {
+        // Kembalikan ke nilai meteran lama dan kunci kembali
+        meterLaluEl.readOnly = true;
+        meterLaluEl.value = originalMeterLaluValue;
+        meterLaluEl.style.borderColor = '';
+        if (labelMeterLaluEl) labelMeterLaluEl.textContent = "Meter Lalu (m³)";
+        if (infoMeterLamaEl) infoMeterLamaEl.style.display = 'none';
+    }
+}
+
 function cariPelangganMeter() {
     if (!currentUser) return;
     const query = document.getElementById('cariPlgId').value.trim();
@@ -3052,7 +3128,26 @@ function cariPelangganMeter() {
             meterTanggalCatatEl.value = new Date().toISOString().split('T')[0];
         }
 
-        document.getElementById('meterLalu').value = matchData.angka_terakhir !== undefined ? parseDesimal(matchData.angka_terakhir) : 0;
+        // Reset status checkbox meteran rusak setiap kali mencari pelanggan baru
+        const checkRusakEl = document.getElementById('checkMeterRusak');
+        if (checkRusakEl) {
+            checkRusakEl.checked = false;
+        }
+
+        originalMeterLaluValue = matchData.angka_terakhir !== undefined ? parseDesimal(matchData.angka_terakhir) : 0;
+        
+        const meterLaluEl = document.getElementById('meterLalu');
+        const infoMeterLamaEl = document.getElementById('infoMeterLama');
+        const labelMeterLaluEl = document.getElementById('labelMeterLalu');
+
+        if (meterLaluEl) {
+            meterLaluEl.readOnly = true;
+            meterLaluEl.value = originalMeterLaluValue;
+            meterLaluEl.style.borderColor = '';
+        }
+        if (labelMeterLaluEl) labelMeterLaluEl.textContent = "Meter Lalu (m³)";
+        if (infoMeterLamaEl) infoMeterLamaEl.style.display = 'none';
+
         document.getElementById('meterSekarang').value = '';
         document.getElementById('formMeterBox').style.display = 'block';
     });
@@ -3064,6 +3159,7 @@ function simpanCatatMeter() {
     const tglCatat = meterTanggalCatatEl && meterTanggalCatatEl.value ? meterTanggalCatatEl.value : new Date().toISOString().split('T')[0];
     const meterLalu = parseDesimal(document.getElementById('meterLalu').value);
     const meterSekarangVal = document.getElementById('meterSekarang').value.trim();
+    const isMeterRusak = document.getElementById('checkMeterRusak') ? document.getElementById('checkMeterRusak').checked : false;
 
     if (meterSekarangVal === '') {
         showAlert("Masukkan angka meteran sekarang!");
@@ -3073,7 +3169,7 @@ function simpanCatatMeter() {
     const meterSekarang = parseDesimal(meterSekarangVal);
 
     if (meterSekarang < meterLalu) {
-        showAlert("Meter sekarang tidak boleh lebih kecil dari meter lalu!");
+        showAlert("Meter sekarang tidak boleh lebih kecil dari angka awal meteran!");
         return;
     }
 
@@ -3089,14 +3185,18 @@ function simpanCatatMeter() {
         const pakai = Math.round((meterSekarang - meterLalu) * 100) / 100;
         const totalTagihan = Math.round(((pakai * hargaM3) + biayaBeban) * 100) / 100;
 
-        db.ref(`pelanggan/${id}`).update({
+        const updatePayload = {
             meter_lalu: meterLalu,
             angka_terakhir: meterSekarang,
             total_tagihan: totalTagihan,
             status_bayar: 'Belum Bayar',
-            tgl_catat: new Date(tglCatat).toISOString()
-        }).then(() => {
-            showAlert(`Catat meter berhasil (${formatTanggalIndo(tglCatat)})!\nPemakaian: ${pakai} m³\nTotal Tagihan: ${formatRupiah(totalTagihan)}`);
+            tgl_catat: new Date(tglCatat).toISOString(),
+            keterangan_meter: isMeterRusak ? `Reset Meteran Baru (Meter Lama: ${originalMeterLaluValue} m³)` : null
+        };
+
+        db.ref(`pelanggan/${id}`).update(updatePayload).then(() => {
+            const infoReset = isMeterRusak ? `\n⚠️ Status: Meteran Direset dari ${meterLalu} m³ (Lama: ${originalMeterLaluValue} m³)` : '';
+            showAlert(`Catat meter berhasil (${formatTanggalIndo(tglCatat)})!${infoReset}\nPemakaian: ${pakai} m³\nTotal Tagihan: ${formatRupiah(totalTagihan)}`);
             document.getElementById('formMeterBox').style.display = 'none';
             document.getElementById('cariPlgId').value = '';
             loadTagihanFo();
@@ -3160,6 +3260,7 @@ function loadTagihanFo() {
                         <td>
                             <b>${plg.nama || '-'}</b><br>
                             <small style="color:var(--text-secondary);">${child.key} (${plg.tgl_catat ? formatTanggalIndo(plg.tgl_catat) : 'Belum Dicatat'})</small><br>
+                            ${plg.keterangan_meter ? `<small style="color:#F59E0B; font-weight:700;">⚠️ ${plg.keterangan_meter}</small><br>` : ''}
                             <span>Pemakaian: ${pakai} m³</span><br>
                             <b style="color:var(--text-accent);">${formatRupiah(totalTagihanCalculated)}</b>
                         </td>
@@ -3489,6 +3590,7 @@ function loadRiwayatTagihan() {
                         <td>
                             <b>${plg.nama || '-'}</b><br>
                             <span style="color:var(--text-accent); font-weight:700;">${child.key}</span> (${plg.tgl_catat ? formatTanggalIndo(plg.tgl_catat) : '-'})<br>
+                            ${plg.keterangan_meter ? `<small style="color:#F59E0B; font-weight:700;">⚠️ ${plg.keterangan_meter}</small><br>` : ''}
                             <code style="font-size:10px;">${plg.wilayah || plg.alamat || '-'}</code>
                         </td>
                         <td>
@@ -3633,6 +3735,7 @@ function prosesTutupBukuAkhirTahun() {
                     updateBatch[`pelanggan/${id}/waktu_bayar_lengkap`] = null;
                     updateBatch[`pelanggan/${id}/metode_pembayaran`] = null;
                     updateBatch[`pelanggan/${id}/tgl_catat`] = null;
+                    updateBatch[`pelanggan/${id}/keterangan_meter`] = null;
                 });
             }
 
